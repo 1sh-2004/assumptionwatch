@@ -1,4 +1,11 @@
 modules:
+  jira:globalPage:
+    - key: aw-inbox
+      resource: main
+      resolver:
+        function: resolver
+      render: native
+      title: AssumptionWatch
   trigger:
     - key: aw-spike-hello-world
       function: main
@@ -10,11 +17,20 @@ modules:
   webtrigger:
     - key: aw-ingest
       function: ingest
+    - key: aw-review
+      function: review
   function:
     - key: main
       handler: index.run
     - key: ingest
       handler: index.ingest
+    - key: review
+      handler: index.review
+    - key: resolver
+      handler: resolver.handler
+resources:
+  - key: main
+    path: src/frontend/index.jsx
 app:
   runtime:
     name: nodejs24.x
@@ -25,3 +41,4 @@ permissions:
   scopes:
     - read:jira-work
     - write:jira-work
+    - storage:app

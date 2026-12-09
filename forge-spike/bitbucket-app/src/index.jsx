@@ -1,14 +1,15 @@
 import api, { route, fetch } from '@forge/api';
 
+const WORKSPACE = 'assumptionwatch'; // change to your Bitbucket workspace
+
 export async function run(event, context) {
   if (event.selfGenerated) return;
   const pr = event.pullrequest;
-  const workspace = 'assumptionwatch'; // change to your Bitbucket workspace
   const slug = event.repository.slug;
 
   const res = await api
     .asApp()
-    .requestBitbucket(route`/2.0/repositories/${workspace}/${slug}/pullrequests/${pr.id}/diff`);
+    .requestBitbucket(route`/2.0/repositories/${WORKSPACE}/${slug}/pullrequests/${pr.id}/diff`);
   console.log('DIFF STATUS', res.status);
   if (!res.ok) {
     console.log('DIFF ERROR', await res.text());

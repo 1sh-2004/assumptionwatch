@@ -1,99 +1,78 @@
-# AssumptionWatch Forge spike
+# AssumptionWatch: Forge spike
 
-Proves that a Bitbucket pull request can automatically change something in Jira.
+Continuous checking of engineering assumptions. A change in Bitbucket creates a **pending finding** against a registered assumption. A human reviews it in Jira. Only after approval does anything change in Jira.
+
+This is a working spike, built and tested on 9 December 2026 on one Jira site and one Bitbucket workspace. It is not a finished product. See "What is not done".
 
 ## What it does
 
 ```
-PR opened/updated in Bitbucket
-   -> bitbucket-app (Forge) receives the event, fetches the PR diff
-   -> POSTs {pr, diff} to the Jira app's web trigger
-   -> jira-app (Forge) checks the diff against ONE hardcoded assumption (A-001)
-   -> comments on Jira issue KAN-1
+PR opened or updated in Bitbucket
+  -> bitbucket-app (Forge) receives the event and fetches the PR diff
+  -> it POSTs {pr, diff} to a web trigger on jira-app
+  -> jira-app loads assumptions from Forge storage
+  -> rule-based evidence matching against each assumption's verification condition
+  -> ARC's graph code finds the decisions that rest on the assumption, and their linked Jira issues
+  -> a PENDING finding is stored; nothing is written to Jira yet
+  -> a human opens the AssumptionWatch page in Jira:
+       approve            -> comment on linked issues (and, optionally, a Jira Task)
+       dismiss            -> a reason is required, nothing is written to Jira
+  -> every action goes in the audit trail
 ```
 
-Outcomes: field removed => POTENTIAL CONTRADICTION. Field moved (removed and re-added) => INSUFFICIENT EVIDENCE. Field untouched => nothing.
+### Evidence rules
+- Removed lines count as evidence. A field removal has no added lines, so rules that only look at added lines would miss it.
+- A watched term removed and not re-added: **potential contradiction**, medium confidence.
+- A watched term removed and re-added in the same diff (likely moved): **insufficient evidence**, low confidence.
+- No watched term in any removed line: no finding.
+- Every cited line is copied from the real diff. The same PR commit is never judged twice for the same assumption.
+- Each finding records which assumption version it was judged against.
+- A PR is a signal, not proof. The finding text says so.
 
-## Why two apps
+### The Jira page
+Tabs: Findings, Assumptions, New assumption, Audit trail. Assumptions can be created (Jira issue keys are checked against Jira) and given an outcome: valid, invalid, revised, superseded or unresolved, always with a rationale. A revision raises the version.
 
-Forge refuses one app that holds Jira (site) scopes and Bitbucket (workspace) scopes:
-`Workspace scopes can not be used with site scopes`. So there are two apps linked by a web trigger.
-Confirmed by the team: the hackathon allows a two-app submission.
+## Two Forge apps, and why
+Forge rejects an app that holds Bitbucket workspace scopes and Jira site scopes together ("Workspace scopes can not be used with site scopes"). So there are two apps:
 
-## Tested status
+| Folder | Installs on | Does |
+|---|---|---|
+| `bitbucket-app/` | Bitbucket workspace | Receives PR events, fetches the diff, forwards it |
+| `jira-app/` | Jira site | Everything else |
 
-| Check | Result |
-|---|---|
-| Jira `avi:jira:created:issue` reaches app | Works |
-| Bitbucket `avi:bitbucket:created:pullrequest` reaches app | Works |
-| Bitbucket app can read PR diff | Works |
-| Bitbucket app can call Jira app web trigger | Works |
-| Jira app comments on KAN-1 | Works (PR #2 produced POTENTIAL CONTRADICTION) |
-| Moved-line case gives INSUFFICIENT EVIDENCE | NOT yet tested |
-| `updated:pullrequest` (new push to open PR) re-triggers | NOT yet tested |
+**Open question:** we have not confirmed whether the competition accepts a submission with two installation links.
 
-## Event facts (from real logs)
+## What comes from where
+- **ARC** (https://github.com/kegesch/arc, MIT): the graph engine and entity definitions in `jira-app/arc-core-src/` are copied from ARC. One function, `autoMarkSuperseded`, was removed from the copy because it reads and writes files. `build-core.sh` compiles the copy into `jira-app/src/arc-core.js`. Only `buildGraph` and `getDependents` are used. See `THIRD_PARTY_NOTICES.md`.
+- **ArchProof** (https://github.com/Coratch/ArchProof, Apache 2.0): no code copied. Design ideas only: abstain when evidence is insufficient, check cited lines against the diff, do not judge the same commit twice, record the version judged.
+- **Written for this project:** the evidence rules, the resolver and Jira page, the approval, task and outcome logic, the audit trail, and the Bitbucket forwarder.
 
-- Jira event has key, summary, type, status, project; NOT the description (fetch the issue via API if needed). Arrives ~2s after creation.
-- Bitbucket event has PR id, title, state, author, source/destination branch, short commit hashes; NOT the diff, file list or description. The app fetches the diff itself.
-- Both carry `selfGenerated`; the Bitbucket app skips self-generated events to avoid loops.
+## Run it yourself
+Needs Node 22 or 24, the Forge CLI, a Jira site, and a Bitbucket workspace with a repository that has a commit on `main`.
 
-## Recreate from scratch
+1. In each app folder run `npm install`. For `jira-app` also install `@forge/react @forge/bridge @forge/resolver react @forge/kvs @forge/api`; for `bitbucket-app`, `@forge/api`.
+2. Run `forge register` in each folder (the committed manifests have a placeholder app ID).
+3. In `jira-app`: `forge deploy -e development --approve MAJOR_VERSION_RULE`, then `forge install -e development` and choose Jira.
+4. Create the ingest link: `forge webtrigger create -e development`, choose `aw-ingest`. Treat the URL as a secret.
+5. In `bitbucket-app`: `forge variables set --encrypt AW_WEBTRIGGER_URL -e development` and paste the ingest URL when prompted. Then deploy and install, choosing Bitbucket.
+6. In the Bitbucket workspace, put a file `payments/schema.json` on `main`, and open a pull request that deletes a field.
+7. Open Jira, Apps, AssumptionWatch.
 
-Prereqs: Node, `npm install -g @forge/cli`, `forge login`, an Atlassian Jira site, and a Bitbucket workspace with a repo that has a commit on `main`.
+The seeded assumptions watch `customer_email`, `order_id` and `token_ttl`, and link to `KAN-1`. Change `jira-app/src/seed.js` to match your project.
 
-Do this once per app (`jira-app`, `bitbucket-app`):
+## Tests
+`jira-app`: `npm i -D esbuild && sh test/run.sh` runs 37 checks against a fake Forge storage and a fake Jira API. They show the logic works, not that Forge accepts it.
 
-1. `forge create` -> pick your Developer Space, name it, Trigger -> product-trigger.
-2. Copy this folder's `manifest.yml` and `src/index.jsx` over the generated ones. Keep the generated `app: id:` line (replace `REPLACE_WITH_YOUR_APP_ID`).
-3. `npm install @forge/api` (the template does not include it; bundling fails without it).
-4. `forge lint`, then `forge deploy -e development --approve MAJOR_VERSION_RULE` (the approval flag is needed whenever scopes or egress change).
-5. `forge install -e development` (first time) or `forge install --upgrade -e development` (after scope changes).
+On 9 December 2026 we also ran this manual check on real Forge, and all steps passed: page loads; create an assumption; a PR deleting a watched field produced a pending finding; approve with a task created a Task and commented on the linked issue; a PR that moved the field was judged insufficient evidence; dismiss required a reason; a revision raised the version; the audit trail listed each action.
 
-Order matters:
-
-1. Set up and deploy **jira-app** first. Install on your Jira site.
-2. `forge webtrigger create -e development` in jira-app (choose the site, then `aw-ingest`). Copy the URL. Treat it as a secret.
-3. In **bitbucket-app**: `forge variables set --encrypt AW_WEBTRIGGER_URL -e development` and paste the URL at the hidden prompt (nothing shows as you paste; press Enter). Encrypted values cannot be passed as an argument.
-4. Deploy bitbucket-app, then install on the workspace URL (`https://bitbucket.org/<workspace>`).
-5. Variable changes only apply after a deploy.
-
-Edit these before use:
-- `bitbucket-app/src/index.jsx`: `const workspace = 'assumptionwatch'` -> your workspace.
-- `jira-app/src/index.jsx`: `ASSUMPTION.linkedIssues` -> your Jira issue key (spike used `KAN-1`).
-
-## Test
-
-1. On `main` add `payments/schema.json`:
-```json
-{
-  "version": "v1",
-  "response": {
-    "order_id": "string",
-    "amount": "number",
-    "customer_email": "string"
-  }
-}
-```
-2. Branch, delete the `customer_email` line (and the comma after `"amount": "number"`), commit, open a PR into `main`.
-3. Wait ~1 minute. Check the Jira issue for the AssumptionWatch comment.
-4. Debug with `forge logs -e development` in each app. Look for `DIFF STATUS`, `FORWARD`, `FINDING`, `COMMENT`.
-5. False-positive test: branch that MOVES the line instead of deleting it. Expect INSUFFICIENT EVIDENCE.
-
-## Gotchas hit during the spike
-
-- Bundling error `Can't resolve '@forge/api'` -> `npm install @forge/api`.
-- Lint error needing `read:jira-work` -> add the scope (`forge lint --fix` does it).
-- Deploy blocked by `MAJOR_VERSION_RULE` approval -> `--approve MAJOR_VERSION_RULE`.
-- Bitbucket branch dropdown adds `feature/` itself, so typing `feature/x` gives `feature/feature/x`.
-- Installing a development app on a site shows a generic warning; fine for a test site.
-- Template ships `src/index.jsx`; manifest handler `index.run` still resolves it.
-- Never commit `node_modules/`, `.env`, or the web trigger URL.
-
-## Spike limits (what the real product must add)
-
-- One hardcoded assumption and watched field; no assumption storage.
-- Comment posts immediately; real version should draft for human approval.
-- String matching on diff lines, no semantic judgment, no confidence scoring.
-- Diff truncated at 50,000 chars.
-- Two apps and a hand-pasted URL; no automated linking.
+## What is not done
+- **No accuracy measurement.** Only hand-picked cases were tried. There is no labelled test set, so no precision or false-positive figure can be claimed.
+- **Matching is substring matching** on watched terms. It does not understand code or schemas.
+- **Confluence is not connected.** Assumptions are created by hand; their source is not a Confluence page.
+- **ARC is copied, not extracted.** The planned shared domain package has not been built, and ARC's validate and invalidate lifecycle is not used.
+- **No LLM** is involved in any judgement.
+- **No retries or queueing** for failed forwards from the Bitbucket app; an unreachable ingest link loses that event.
+- **Assumption IDs** come from counting existing ones, so two people creating at the same moment could collide.
+- If creating the Jira Task fails, the comments are still posted and the failure is stored, but the page does not warn the reviewer.
+- The page title appears twice (Jira's own title and ours).
+- Tested only with the Bitbucket and Jira development environments on one site each.
