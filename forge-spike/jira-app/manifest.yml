@@ -1,0 +1,27 @@
+modules:
+  trigger:
+    - key: aw-spike-hello-world
+      function: main
+      events:
+        - avi:jira:created:issue
+      filter:
+        ignoreSelf: false
+        expression: event.issue.fields.summary != null
+  webtrigger:
+    - key: aw-ingest
+      function: ingest
+  function:
+    - key: main
+      handler: index.run
+    - key: ingest
+      handler: index.ingest
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: REPLACE_WITH_YOUR_APP_ID
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
