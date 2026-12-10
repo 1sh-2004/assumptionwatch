@@ -3,7 +3,7 @@ import { ingest, review } from './app.mjs';
 const calls = globalThis.__calls;
 const pr = (commit) => ({ id: 2, title: 'Remove customer_email', source: 'feature/x', destination: 'main', sourceCommit: commit });
 const removeDiff = `--- a/payments/schema.json\n+++ b/payments/schema.json\n@@\n-    "amount": "number",\n-    "customer_email": "string"\n+    "amount": "number"`;
-const moveDiff = `--- a/p.json\n+++ b/p.json\n@@\n-    "customer_email": "string",\n     "order_id": "string",\n+    "customer_email": "string",`;
+const moveDiff = `--- a/payments/p.json\n+++ b/payments/p.json\n@@\n-    "customer_email": "string",\n     "order_id": "string",\n+    "customer_email": "string",`;
 const call = async (fn, body, method='POST') => JSON.parse((await fn({ method, body: JSON.stringify(body) })).body);
 const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
 

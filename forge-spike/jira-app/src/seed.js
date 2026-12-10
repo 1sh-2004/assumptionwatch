@@ -41,6 +41,7 @@ export const SEED_META = {
     verificationCondition: {
       description: 'Fields in the v1 payments response must not be removed.',
       watchTerms: ['customer_email'],
+      paths: ['payments/'],
     },
     linkedIssues: ['KAN-1'],
   },

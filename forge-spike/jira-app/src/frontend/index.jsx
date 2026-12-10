@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
-  Box, Button, ButtonGroup, Code, Heading, Inline, Lozenge, SectionMessage, Select, Spinner,
+  Box, Button, ButtonGroup, Code, Inline, Lozenge, SectionMessage, Select, Spinner,
   Stack, Strong, Tab, TabList, TabPanel, Tabs, Text, TextArea, Textfield,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -8,6 +8,7 @@ import { invoke } from '@forge/bridge';
 const VERDICT = {
   potentially_contradicts: { text: 'Potential contradiction', appearance: 'removed' },
   insufficient: { text: 'Insufficient evidence', appearance: 'moved' },
+  source_changed: { text: 'Source document changed', appearance: 'moved' },
 };
 const STATUS = { pending: 'inprogress', approved: 'success', dismissed: 'default' };
 const OUTCOME_OPTIONS = ['valid', 'invalid', 'revised', 'superseded', 'unresolved'].map((v) => ({ label: v, value: v }));
@@ -25,12 +26,14 @@ function Finding({ f, run }) {
         </Inline>
         <Text><Strong>{f.assumptionId + ' v' + f.assumptionVersion + ': '}</Strong>{f.claim}</Text>
         <Text>{'Condition: ' + f.verificationCondition}</Text>
-        <Text>{'Evidence: PR #' + f.pr.id + ' "' + f.pr.title + '" (' + f.pr.source + ' to ' + f.pr.destination + ')'}</Text>
+        <Text>{f.source
+          ? 'Evidence: Confluence page "' + f.source.title + '" (version ' + f.source.version + ')'
+          : 'Evidence: PR #' + f.pr.id + ' "' + f.pr.title + '" (' + f.pr.source + ' to ' + f.pr.destination + ')'}</Text>
         {f.evidence.removedLines.map((l, i) => <Code key={'r' + i}>{'- ' + l}</Code>)}
         {f.evidence.addedLines.map((l, i) => <Code key={'a' + i}>{'+ ' + l}</Code>)}
         <Text>{'Decisions resting on it: ' + (f.affectedDecisions.map((d) => d.id).join(', ') || 'none')}</Text>
         <Text>{'Linked Jira work: ' + (f.affectedIssues.join(', ') || 'none')}</Text>
-        <Text>A pull request is a signal, not proof. The field may be unused or protected elsewhere.</Text>
+        <Text>{(f.source ? 'A document edit' : 'A pull request') + ' is a signal, not proof. It may not change what the system does.'}</Text>
         {f.status === 'pending' ? (
           <Stack space="space.100">
             <ButtonGroup>
@@ -63,7 +66,7 @@ function Assumption({ a, run }) {
           <Lozenge appearance="default">{'v' + (m.version || 1)}</Lozenge>
         </Inline>
         <Text><Strong>{a.id + ': '}</Strong>{a.claim}</Text>
-        <Text>{'Owner: ' + (m.owner || 'unassigned') + ' | Watching: ' + ((vc.watchTerms || []).join(', ') || 'nothing')}</Text>
+        <Text>{'Owner: ' + (m.owner || 'unassigned') + ' | Watching: ' + ((vc.watchTerms || []).join(', ') || 'nothing') + ' | Paths: ' + ((vc.paths || []).join(', ') || 'anywhere') + ' | Source: ' + (m.source && m.source.type === 'confluence' ? 'Confluence page ' + m.source.ref : 'manual')}</Text>
         <Text>{'Condition: ' + (vc.description || '')}</Text>
         <Text>{'Linked work: ' + ((m.linkedIssues || []).join(', ') || 'none') + ' | Decisions: ' + (a.decisions.map((d) => d.id).join(', ') || 'none')}</Text>
         <Select options={OUTCOME_OPTIONS} placeholder="Record an outcome" onChange={(o) => setOutcome(o && o.value)} />
@@ -81,7 +84,7 @@ function Assumption({ a, run }) {
 }
 
 function NewAssumption({ run }) {
-  const [f, setF] = useState({ claim: '', condition: '', terms: '', owner: '', issues: '', decision: '' });
+  const [f, setF] = useState({ claim: '', condition: '', terms: '', paths: '', source: '', owner: '', issues: '', decision: '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
   return (
     <Stack space="space.100">
@@ -89,10 +92,12 @@ function NewAssumption({ run }) {
       <Textfield placeholder="Claim, e.g. The Payments API keeps v1 compatibility" value={f.claim} onChange={set('claim')} />
       <Textfield placeholder="Verification condition, e.g. v1 response fields must not be removed" value={f.condition} onChange={set('condition')} />
       <Textfield placeholder="Watched terms, comma separated, e.g. customer_email, order_id" value={f.terms} onChange={set('terms')} />
+      <Textfield placeholder="Only look in these paths, comma separated (optional), e.g. payments/" value={f.paths} onChange={set('paths')} />
+      <Textfield placeholder="Source Confluence page URL or id (optional)" value={f.source} onChange={set('source')} />
       <Textfield placeholder="Owner" value={f.owner} onChange={set('owner')} />
       <Textfield placeholder="Linked Jira issues, comma separated, e.g. KAN-1" value={f.issues} onChange={set('issues')} />
       <Textfield placeholder="Decision that relies on it (optional)" value={f.decision} onChange={set('decision')} />
-      <Button appearance="primary" onClick={() => run('createAssumption', f, 'Assumption created.', () => setF({ claim: '', condition: '', terms: '', owner: '', issues: '', decision: '' }))}>Create assumption</Button>
+      <Button appearance="primary" onClick={() => run('createAssumption', f, 'Assumption created.', () => setF({ claim: '', condition: '', terms: '', paths: '', source: '', owner: '', issues: '', decision: '' }))}>Create assumption</Button>
     </Stack>
   );
 }
@@ -130,7 +135,6 @@ const App = () => {
   const pending = data.findings.filter((f) => f.status === 'pending').length;
   return (
     <Stack space="space.200">
-      <Heading size="large">AssumptionWatch</Heading>
       <Text>Engineering changes are checked against registered assumptions. A human decides what happens next.</Text>
       {busy ? <Spinner /> : null}
       {msg ? <SectionMessage appearance={msg.appearance}><Text>{msg.text}</Text></SectionMessage> : null}

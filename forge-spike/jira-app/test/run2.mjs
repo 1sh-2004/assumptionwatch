@@ -5,7 +5,7 @@ const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process
 const ctx = { accountId: 'user-1' };
 const call = (name, payload) => h[name]({ payload, context: ctx });
 const pr = (id, commit) => ({ id, title: 'PR ' + id, source: 'feature/x', destination: 'main', sourceCommit: commit });
-const rm = (t) => `--- a/f\n+++ b/f\n@@\n-    "${t}": "string"`;
+const rm = (t) => `--- a/payments/f\n+++ b/payments/f\n@@\n-    "${t}": "string"`;
 const post = (b) => ingest({ method: 'POST', body: JSON.stringify(b) });
 
 let s = await call('state', {});
@@ -77,3 +77,11 @@ await call('recordOutcome', { id: 'A-003', outcome: 'unresolved', rationale: 'wa
 s = await call('state', {});
 ok(s.assumptions.find((a) => a.id === 'A-003').status === 'unvalidated', 'unresolved leaves status unchanged');
 ok(s.audit.length === 7 && s.audit[0].by === 'user-1' && s.audit.every((a) => a.ref), 'audit trail: 7 real actions, rejected attempts leave none, user recorded');
+
+// path scope on a created assumption
+r = await call('createAssumption', { claim: 'Ledger keeps entry_id', condition: 'entry_id stays', terms: 'entry_id', paths: 'ledger/', issues: 'KAN-1' });
+ok(r.ok, 'create with path scope');
+await post({ pr: pr(20, 'p1'), diff: '--- a/other/x.sql\n+++ b/other/x.sql\n@@\n-  entry_id INT,' });
+await post({ pr: pr(21, 'p2'), diff: '--- a/ledger/x.sql\n+++ b/ledger/x.sql\n@@\n-  entry_id INT,' });
+s = await call('state', {});
+ok(!s.findings.some((x) => x.id === '20:p1:' + r.id) && s.findings.some((x) => x.id === '21:p2:' + r.id), 'path scope: out-of-scope change ignored, in-scope change flagged');

@@ -14,9 +14,15 @@ modules:
       filter:
         ignoreSelf: false
         expression: event.issue.fields.summary != null
+    - key: aw-confluence
+      function: cftrigger
+      events:
+        - avi:confluence:updated:page
   webtrigger:
     - key: aw-ingest
       function: ingest
+    - key: aw-confluence-ingest
+      function: confluenceIngest
     - key: aw-review
       function: review
   function:
@@ -28,6 +34,10 @@ modules:
       handler: index.review
     - key: resolver
       handler: resolver.handler
+    - key: confluenceIngest
+      handler: index.confluenceIngest
+    - key: cftrigger
+      handler: confluenceTrigger.forward
 resources:
   - key: main
     path: src/frontend/index.jsx
@@ -42,3 +52,9 @@ permissions:
     - read:jira-work
     - write:jira-work
     - storage:app
+    - read:confluence-content.summary
+    - read:page:confluence
+  external:
+    fetch:
+      backend:
+        - address: '*.hello.atlassian-dev.net'

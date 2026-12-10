@@ -1,16 +1,17 @@
 import { buildGraph, getDependents } from './arc-core';
-import { parseDiff, classify } from './match';
+import { parseDiffFiles, evidenceLines, classify, hasTerm } from './match';
 
 // Evidence engine. Rules (from the ArchProof pattern, rewritten for assumptions):
 //  - removed lines ARE evidence (a field removal has no added lines);
 //  - every cited line is taken from the real diff, never generated;
-//  - abstain (no finding) unless a watched term actually appears in a removed line;
+//  - abstain (no finding) unless a watched term actually appears in a removed line of a code or schema
+//    file (not a comment, test, fixture or document) inside the assumption's path scope;
 //  - a term that is removed AND re-added is reported as insufficient evidence, low confidence;
 //  - each finding records the assumption version it was judged against.
 //
 // model: { entities, meta }   (see store.js)  -> array of findings (not yet stored)
 export function evaluate(model, diff, pr) {
-  const { removed, added } = parseDiff(diff);
+  const files = parseDiffFiles(diff);
   const graph = buildGraph(model.entities);
   const findings = [];
 
@@ -21,11 +22,12 @@ export function evaluate(model, diff, pr) {
     const terms = (vc && vc.watchTerms) || [];
     if (terms.length === 0) continue;
 
+    const { removed, added } = evidenceLines(files, vc.paths);
     const r = classify(terms, removed, added);
     if (r.verdict === 'unrelated') continue; // abstain
 
-    const citedRemoved = removed.filter((l) => r.hits.some((t) => l.includes(t))).map((l) => l.trim());
-    const citedAdded = added.filter((l) => r.hits.some((t) => l.includes(t))).map((l) => l.trim());
+    const citedRemoved = removed.filter((l) => r.hits.some((t) => hasTerm(l, t))).map((l) => l.trim());
+    const citedAdded = added.filter((l) => r.hits.some((t) => hasTerm(l, t))).map((l) => l.trim());
 
     // Impact: ARC's graph tells us which decisions rest on this assumption.
     const affectedEntities = getDependents(graph, e.id);

@@ -1,4 +1,5 @@
 import { loadModel, createFindingOnce, listFindings } from './store';
+import { evaluateConfluence, confluenceFindingId } from './confluence';
 import { approveFinding, dismissFinding } from './actions';
 import { evaluate, findingId } from './evidence';
 
@@ -33,6 +34,24 @@ export async function ingest(req) {
     if (await createFindingOnce(id, f)) created.push(id);
   }
   console.log('FINDINGS', JSON.stringify({ pr: pr.id, evaluated: model.entities.length, created }));
+  return respond(200, { created });
+}
+
+// Web trigger 3: receives {page, before, after} from the Confluence trigger. Stores PENDING findings.
+export async function confluenceIngest(req) {
+  let payload;
+  try {
+    payload = JSON.parse(req.body);
+  } catch (e) {
+    return respond(400, { error: 'invalid json' });
+  }
+  const model = await loadModel();
+  const created = [];
+  for (const f of evaluateConfluence(model, payload)) {
+    const id = confluenceFindingId(f);
+    if (await createFindingOnce(id, f)) created.push(id);
+  }
+  console.log('CONFLUENCE FINDINGS', JSON.stringify({ page: payload.page && payload.page.id, created }));
   return respond(200, { created });
 }
 

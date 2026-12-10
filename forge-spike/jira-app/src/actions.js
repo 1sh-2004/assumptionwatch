@@ -1,9 +1,11 @@
 import api, { route } from '@forge/api';
+import { pageIdFromInput } from './confluence';
 import {
   loadModel, getFinding, updateFinding, listFindings, putEntity, putMeta, addAudit, listAudit,
 } from './store';
 
 const LABELS = {
+  source_changed: 'SOURCE DOCUMENT CHANGED',
   potentially_contradicts: 'POTENTIAL CONTRADICTION',
   insufficient: 'INSUFFICIENT EVIDENCE (term removed and re-added: likely moved)',
 };
@@ -25,16 +27,23 @@ function jira(method, path, body) {
   });
 }
 
+function evidenceText(f) {
+  if (f.source) {
+    return 'Evidence: Confluence page "' + f.source.title + '" (version ' + f.source.version + (f.source.url ? ', ' + f.source.url : '') + '). Removed: ' +
+      (f.evidence.removedLines.join(' | ') || 'none') + (f.evidence.addedLines.length ? '. Added: ' + f.evidence.addedLines.join(' | ') : '');
+  }
+  return 'Evidence: PR #' + f.pr.id + ' "' + f.pr.title + '" (' + f.pr.source + ' -> ' + f.pr.destination + '). Removed: ' +
+    f.evidence.removedLines.join(' | ') + (f.evidence.addedLines.length ? '. Added: ' + f.evidence.addedLines.join(' | ') : '');
+}
+
 export function buildComment(f, taskKey) {
   return (
     'AssumptionWatch: ' + LABELS[f.verdict] + ' (confidence: ' + f.confidence + '). Assumption ' +
     f.assumptionId + ' v' + f.assumptionVersion + ': "' + f.claim + '" Verification condition: ' +
-    f.verificationCondition + ' Evidence: PR #' + f.pr.id + ' "' + f.pr.title + '" (' + f.pr.source +
-    ' -> ' + f.pr.destination + '). Removed: ' + f.evidence.removedLines.join(' | ') +
-    (f.evidence.addedLines.length ? '. Added: ' + f.evidence.addedLines.join(' | ') : '') +
+    f.verificationCondition + ' ' + evidenceText(f) +
     (f.affectedDecisions.length ? '. Decisions resting on it: ' + f.affectedDecisions.map((d) => d.id).join(', ') : '') +
     (taskKey ? '. Revalidation task: ' + taskKey : '') +
-    '. A PR is a signal, not proof: the field may be unused or protected elsewhere. Approved by a human reviewer.'
+    '. A ' + (f.source ? 'document edit' : 'PR') + ' is a signal, not proof: it may not change what the system does. Approved by a human reviewer.'
   );
 }
 
@@ -88,10 +97,14 @@ export async function createAssumption(p, actor = 'unknown') {
   const claim = (p.claim || '').trim();
   const condition = (p.condition || '').trim();
   const terms = (p.terms || '').split(',').map((s) => s.trim()).filter(Boolean);
+  const paths = (p.paths || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const sourceInput = (p.source || '').trim();
+  const sourcePage = sourceInput ? pageIdFromInput(sourceInput) : null;
   const issues = (p.issues || '').split(',').map((s) => s.trim().toUpperCase()).filter(Boolean);
   if (!claim) return fail(400, 'claim is required');
   if (!condition) return fail(400, 'verification condition is required');
   if (terms.length === 0) return fail(400, 'at least one watched term is required');
+  if (sourceInput && !sourcePage) return fail(400, 'source must be a Confluence page URL (containing /pages/<id>) or a numeric page id');
   const bad = issues.find((k) => !ISSUE_RE.test(k));
   if (bad) return fail(400, 'not a Jira issue key: ' + bad);
   for (const k of issues) {
@@ -105,9 +118,9 @@ export async function createAssumption(p, actor = 'unknown') {
   await putEntity({ ...base, id, type: 'assumption', status: 'unvalidated' });
   await putMeta(id, {
     owner: (p.owner || '').trim() || 'unassigned',
-    source: { type: 'manual', ref: '' },
+    source: sourcePage ? { type: 'confluence', ref: sourcePage, url: sourceInput } : { type: 'manual', ref: '' },
     version: 1,
-    verificationCondition: { description: condition, watchTerms: terms },
+    verificationCondition: { description: condition, watchTerms: terms, ...(paths.length ? { paths } : {}) },
     linkedIssues: issues,
     history: [],
   });
