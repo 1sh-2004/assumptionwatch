@@ -1,5 +1,4 @@
 import { kvs, WhereConditions } from '@forge/kvs';
-import { SEED_ENTITIES, SEED_META } from './seed';
 
 // Keys:  entity:<id>   ARC-shaped entity
 //        meta:<id>     brief fields (owner, verification condition, linked issues, version)
@@ -18,15 +17,11 @@ async function listByPrefix(prefix) {
   return out;
 }
 
-// Loads {entities, meta}; seeds on first use.
+// Loads {entities, meta}. A fresh installation starts EMPTY: sample data is
+// loaded explicitly through actions.seedSample (the page's "Load sample data"
+// action), never as a side effect of reading state.
 export async function loadModel() {
-  let ents = await listByPrefix('entity:');
-  if (ents.length === 0) {
-    for (const e of SEED_ENTITIES) await kvs.set('entity:' + e.id, e);
-    for (const [id, m] of Object.entries(SEED_META)) await kvs.set('meta:' + id, m);
-    console.log('SEEDED', SEED_ENTITIES.length);
-    ents = await listByPrefix('entity:');
-  }
+  const ents = await listByPrefix('entity:');
   const metas = await listByPrefix('meta:');
   const meta = {};
   for (const m of metas) meta[m.key.slice('meta:'.length)] = m.value;
@@ -38,11 +33,26 @@ export async function getFinding(id) {
 }
 
 // FAIL_IF_EXISTS makes dedupe atomic: a replayed PR event cannot create a second finding.
+// A failed write is either a genuine collision or a storage failure — never guess.
+// Read the key back: present -> real duplicate (false); absent -> rethrow the write
+// error so the caller fails (a retriable 500 at the webtrigger) instead of silently
+// reporting success without the finding.
 export async function createFindingOnce(id, finding) {
   try {
     await kvs.set('finding:' + id, finding, { keyPolicy: 'FAIL_IF_EXISTS' });
     return true;
   } catch (e) {
+    let existing;
+    try {
+      existing = await kvs.get('finding:' + id);
+    } catch (e2) {
+      console.log('FINDING STORAGE ERROR reading after failed write', id);
+      throw e2;
+    }
+    if (existing === undefined) {
+      console.log('FINDING STORAGE ERROR writing', id);
+      throw e;
+    }
     console.log('FINDING EXISTS', id);
     return false;
   }

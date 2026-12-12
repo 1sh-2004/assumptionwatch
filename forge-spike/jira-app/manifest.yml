@@ -23,15 +23,11 @@ modules:
       function: ingest
     - key: aw-confluence-ingest
       function: confluenceIngest
-    - key: aw-review
-      function: review
   function:
     - key: main
       handler: index.run
     - key: ingest
       handler: index.ingest
-    - key: review
-      handler: index.review
     - key: resolver
       handler: resolver.handler
     - key: confluenceIngest
@@ -46,7 +42,7 @@ app:
     name: nodejs24.x
     memoryMB: 256
     architecture: arm64
-  id: REPLACE_WITH_YOUR_APP_ID
+  id: ari:cloud:ecosystem::app/322d51fd-f9ac-47bd-aece-9a4b3f65529a
 permissions:
   scopes:
     - read:jira-work

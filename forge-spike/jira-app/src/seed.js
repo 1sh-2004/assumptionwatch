@@ -1,9 +1,12 @@
-// Seed data. Two parts per assumption:
-//  - entity: ARC-shaped (so ARC's graph engine can traverse it)
-//  - meta:   fields the product brief needs that ARC does not have
-//            (owner, source, verification condition, linked Jira work, version)
-// Spike note: everything links to KAN-1, the only issue on the test site.
-// Replace with real keys (e.g. PAY-421) and a Confluence source.
+// Sample data, loaded ONLY through the explicit "Load sample data" action
+// (actions.seedSample, triggered from the Jira page). A fresh installation
+// starts empty and works without any pre-existing Jira issue: the samples
+// deliberately carry NO linked issues or hardcoded issue keys — link real work
+// by registering assumptions through the page, which validates issue keys
+// against your Jira site.
+//
+// The evaluation set (eval/model.mjs) also uses these definitions, so the
+// sample watch terms match what is evaluated.
 
 function entityBase(id, title, tags) {
   return { id, title, date: '2026-12-09', tags: tags || [], body: '', filePath: '' };
@@ -36,35 +39,35 @@ export const SEED_ENTITIES = [
 export const SEED_META = {
   'A-001': {
     owner: 'unassigned',
-    source: { type: 'jira', ref: 'KAN-1' },
+    source: { type: 'manual', ref: '' },
     version: 1,
     verificationCondition: {
       description: 'Fields in the v1 payments response must not be removed.',
       watchTerms: ['customer_email'],
       paths: ['payments/'],
     },
-    linkedIssues: ['KAN-1'],
+    linkedIssues: [],
   },
   'A-002': {
     owner: 'unassigned',
-    source: { type: 'jira', ref: 'KAN-1' },
+    source: { type: 'manual', ref: '' },
     version: 1,
     verificationCondition: {
       description: 'order_id must not be removed or renamed in order schemas.',
       watchTerms: ['order_id'],
     },
-    linkedIssues: ['KAN-1'],
+    linkedIssues: [],
   },
   'A-003': {
     owner: 'unassigned',
-    source: { type: 'jira', ref: 'KAN-1' },
+    source: { type: 'manual', ref: '' },
     version: 1,
     verificationCondition: {
       description: 'Token lifetime setting must not be reduced or removed.',
       watchTerms: ['token_ttl'],
     },
-    linkedIssues: ['KAN-1'],
+    linkedIssues: [],
   },
-  'D-001': { linkedIssues: ['KAN-1'] },
-  'D-002': { linkedIssues: ['KAN-1'] },
+  'D-001': { linkedIssues: [] },
+  'D-002': { linkedIssues: [] },
 };

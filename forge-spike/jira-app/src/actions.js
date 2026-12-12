@@ -1,5 +1,6 @@
 import api, { route } from '@forge/api';
 import { pageIdFromInput } from './confluence';
+import { SEED_ENTITIES, SEED_META } from './seed';
 import {
   loadModel, getFinding, updateFinding, listFindings, putEntity, putMeta, addAudit, listAudit,
 } from './store';
@@ -163,6 +164,25 @@ export async function recordOutcome(p, actor = 'unknown') {
   await putMeta(e.id, meta);
   await addAudit({ by: actor, action: 'outcome:' + p.outcome, ref: e.id, detail: rationale });
   return done({ id: e.id, status: next.status, version: meta.version || 1 });
+}
+
+// Explicit, user-triggered sample data (never an automatic side effect of reading
+// state, and no hardcoded Jira issue keys: the samples are unlinked — see seed.js).
+// Refuses to run if any assumption already exists, so it is safe to expose on the page.
+// Known benign limitation: two SIMULTANEOUS calls on an empty app can both pass the
+// existence check and write identical sample data twice (same keys, same values) plus
+// a duplicate audit row. Sequential double-clicks are rejected, nothing else can be
+// affected, and an atomic FAIL_IF_EXISTS guard would close it if ever needed.
+export async function seedSample(actor = 'unknown') {
+  const model = await loadModel();
+  if (model.entities.some((e) => e.type === 'assumption')) {
+    return fail(409, 'assumptions already exist; sample data can only be loaded into an empty app');
+  }
+  for (const e of SEED_ENTITIES) await putEntity(e);
+  for (const [id, m] of Object.entries(SEED_META)) await putMeta(id, m);
+  console.log('SAMPLE DATA LOADED', SEED_ENTITIES.length);
+  await addAudit({ by: actor, action: 'seed-sample', ref: 'sample-data', detail: SEED_ENTITIES.length + ' entities' });
+  return done({ seeded: SEED_ENTITIES.length });
 }
 
 export async function loadState() {

@@ -10,4 +10,4 @@ export default { asApp: () => ({ requestConfluence: async (path) => {
   const v = path.includes('version=2') ? 'v2' : 'v3';
   return { ok: true, status: 200, json: async () => PAGES[v] };
 } }) };
-export const fetch = async (url, opts) => { globalThis.__sent.push({ url, body: JSON.parse(opts.body) }); return { ok: true, status: 200, text: async () => '{}' }; };
+export const fetch = async (url, opts) => { globalThis.__sent.push({ url, headers: opts.headers, raw: opts.body, body: JSON.parse(opts.body) }); return { ok: true, status: 200, text: async () => '{}' }; };

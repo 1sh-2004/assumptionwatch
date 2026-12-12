@@ -152,7 +152,15 @@ const App = () => {
           </Stack>
         </TabPanel>
         <TabPanel>
-          <Stack space="space.200">{data.assumptions.map((a) => <Assumption key={a.id} a={a} run={run} />)}</Stack>
+          <Stack space="space.200">
+            {data.assumptions.length === 0 ? (
+              <Stack space="space.100">
+                <Text>No assumptions yet. Register one below, or load the sample assumptions to try the flow.</Text>
+                <Button appearance="primary" onClick={() => run('seedSample', {}, 'Sample data loaded.')}>Load sample data</Button>
+              </Stack>
+            ) : null}
+            {data.assumptions.map((a) => <Assumption key={a.id} a={a} run={run} />)}
+          </Stack>
         </TabPanel>
         <TabPanel><NewAssumption run={run} /></TabPanel>
         <TabPanel>

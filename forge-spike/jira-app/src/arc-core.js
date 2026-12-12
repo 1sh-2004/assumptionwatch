@@ -1,4 +1,4 @@
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/assumption.ts
+// arc-core-src/entities/assumption.ts
 var assumptionDescriptor = {
   type: "assumption",
   prefix: "A",
@@ -53,7 +53,7 @@ var assumptionDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/decision.ts
+// arc-core-src/entities/decision.ts
 var decisionDescriptor = {
   type: "decision",
   prefix: "D",
@@ -149,7 +149,7 @@ var decisionDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/idea.ts
+// arc-core-src/entities/idea.ts
 var ideaDescriptor = {
   type: "idea",
   prefix: "I",
@@ -221,7 +221,7 @@ var ideaDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/requirement.ts
+// arc-core-src/entities/requirement.ts
 var requirementDescriptor = {
   type: "requirement",
   prefix: "R",
@@ -298,7 +298,7 @@ var requirementDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/risk.ts
+// arc-core-src/entities/risk.ts
 var riskDescriptor = {
   type: "risk",
   prefix: "K",
@@ -357,7 +357,7 @@ var riskDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/stakeholder.ts
+// arc-core-src/entities/stakeholder.ts
 var stakeholderDescriptor = {
   type: "stakeholder",
   prefix: "S",
@@ -389,7 +389,7 @@ var stakeholderDescriptor = {
   jsonFields: () => ({})
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/term.ts
+// arc-core-src/entities/term.ts
 var termDescriptor = {
   type: "term",
   prefix: "T",
@@ -425,7 +425,7 @@ var termDescriptor = {
   jsonFields: () => ({})
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/usecase.ts
+// arc-core-src/entities/usecase.ts
 var useCaseDescriptor = {
   type: "use_case",
   prefix: "UC",
@@ -516,7 +516,7 @@ var useCaseDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/entity-model.ts
+// arc-core-src/entities/entity-model.ts
 var entityModelDescriptor = {
   type: "entity_model",
   prefix: "EM",
@@ -592,7 +592,7 @@ var entityModelDescriptor = {
   }
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/vision.ts
+// arc-core-src/entities/vision.ts
 var visionDescriptor = {
   type: "vision",
   prefix: "V",
@@ -627,7 +627,7 @@ var visionDescriptor = {
   jsonFields: () => ({})
 };
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/entities/registry.ts
+// arc-core-src/entities/registry.ts
 var _registry = {
   requirement: requirementDescriptor,
   assumption: assumptionDescriptor,
@@ -660,7 +660,7 @@ var ENTITY_CONFIG = Object.fromEntries(
   ])
 );
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/graph/graph.ts
+// arc-core-src/graph/graph.ts
 var DEPENDENCY_EDGE_TYPES = /* @__PURE__ */ new Set([
   "driven_by",
   "derived_from",
@@ -740,7 +740,7 @@ function findContradictions(g) {
   return pairs;
 }
 
-// ../../../../../../home/claude/forge-spike/jira-app/arc-core-src/graph/analysis.ts
+// arc-core-src/graph/analysis.ts
 function findUnvalidatedAssumptions(g) {
   const result = [];
   for (const [, entity] of g.entities) {
