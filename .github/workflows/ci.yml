@@ -9,6 +9,9 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: arc
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -30,6 +33,9 @@ jobs:
             target: windows-x64
             artifact: arc-windows-x64.exe
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: arc
     steps:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
@@ -38,4 +44,4 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          path: arc/${{ matrix.artifact }}

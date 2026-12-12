@@ -1,334 +1,85 @@
-# ARC
+# AssumptionWatch
 
-**Architecture, Requirements, Assumptions, Decisions** — traceability for humans and agents.
+**AssumptionWatch watches the assumptions your architecture silently depends on — and surfaces the moment code or documentation quietly contradicts them.**
 
-A CLI tool that tracks architectural decisions, requirements, and assumptions as a linked graph. Detect contradictions, find orphans, trace impact, and validate assumptions — all in text files you can commit to git.
+Every team runs on assumptions: *"the v1 API keeps `customer_email`"*, *"this token lifetime won't change"*. They live in Confluence pages, Slack messages and hallway conversations. Nothing checks whether a pull request or a page edit quietly contradicts them — until something breaks in production and nobody remembers why the code was written that way in the first place.
 
-## Installation
+AssumptionWatch closes that loop on Atlassian Forge:
 
-```bash
-npm install -g @kegesch/arc
-```
+1. **Register an assumption** — a claim, what would count as evidence against it (watched terms, optional path scopes), the Jira work that depends on it, and optionally the Confluence page it comes from.
+2. **AssumptionWatch watches real change** — pull requests (via Bitbucket events) and source-page edits (via Confluence events).
+3. **A contradiction becomes a finding** — pending, quoting the exact offending line from the real diff or page version, with the decisions and linked Jira work that rest on the assumption.
+4. **A human decides** — nothing is written to Jira until someone approves the finding. Approval creates a revalidation task and comments on the linked issues, and the decision is recorded in an audit trail under the approver's account.
 
-No extra runtime required — the npm package ships a per-platform standalone binary via the standard `optionalDependencies` pattern: a tiny `bin/arc.cjs` shim resolves `@kegesch/arc-<platform>-<arch>` at install time and execs the precompiled binary for your OS. The CLI itself is a single self-contained executable (built with `bun build --compile`) — no `bun` on PATH, no `deno` on PATH. `node` is the implicit runtime for the shim (it comes with `npm`).
+## The problem it solves
 
-For other platforms or if you prefer a direct download, see the [GitHub Releases](https://github.com/kegesch/arc/releases) page.
+Architectural assumptions are the least-tracked artifacts in software: they carry the reasoning behind entire designs, yet they are invisible to the tools teams use every day. AssumptionWatch makes them first-class records in the Atlassian stack, so the conversation between *what we believed* and *what we changed* happens in Jira — with evidence, names and an audit trail — instead of nowhere.
 
-## Quick Start
+It is deliberately a **signal system, not an oracle**: findings are labelled potential contradictions with explicit confidence levels, evidence is always the literal removed or changed line (never generated or paraphrased), and every Jira write happens only through a human action.
 
-```bash
-arc init                # Create .arc/ in your project
-arc add requirement "All data must be encrypted at rest"
-arc add assumption "Users will have fewer than 1000 records"
-arc add decision "Use SQLite for local storage"
-arc add idea "Use CRDTs for real-time sync"
-arc add decision "Use Stripe for payments" --context billing
-arc trace D-001          # See what backs a decision
-arc impact A-001         # See what breaks if an assumption is wrong
-arc check                # Find orphans, contradictions, dangling refs, gaps
-arc next                 # What should I work on?
-arc context R-001        # Bundle entity with implementation context
-arc list --context billing  # List entities in the billing context
-```
+## How the pieces relate
 
-## Concepts
+- **Assumptions** are registered claims with a verification condition (watched terms, optional path prefixes), a version, linked Jira issues, and optionally a Confluence source page.
+- **Evidence** is collected by event handlers: a Bitbucket pull-request diff, or the current/previous versions of a Confluence page. Evidence is deterministic, rule-based matching — comment lines, tests, fixtures, docs and changelogs are ignored; terms match as whole identifiers; changes outside the assumption's scope are ignored. Most edits correctly produce **no finding**.
+- **Findings** are pending records — verdict (*potential contradiction* / *insufficient evidence* / *source document changed*), confidence, the cited evidence lines, the assumption version they were judged against, and the blast radius (decisions resting on it, linked Jira work). They are deduplicated atomically per PR commit / page version + assumption.
+- **Human revalidation** is the only path that writes to Jira: approving a finding (with the signed-in user's context) creates a revalidation Task and evidence-citing comments on the linked issues; dismissing requires a reason. Every decision is recorded in an audit trail under the acting user.
 
-### Entities
+## The two-app Forge architecture
 
-| Type             | Prefix   | What it is                                                  |
-| ---------------- | -------- | ----------------------------------------------------------- |
-| **Requirement**  | `R-001`  | Something the system must satisfy                           |
-| **Assumption**   | `A-001`  | Something believed true but not yet verified                |
-| **Decision**     | `D-001`  | An architectural or design choice                           |
-| **Idea**         | `I-001`  | A speculative thought or possibility — not yet committed to |
-| **Stakeholder**  | `S-001`  | A person, team, or group with interest in the system        |
-| **Risk**         | `K-001`  | Something that could go wrong — tracked and mitigated       |
-| **Term**         | `T-001`  | A shared vocabulary definition (ubiquitous language)        |
-| **Use Case**     | `UC-001` | A structured use case with actors, flows, and criteria      |
-| **Entity Model** | `EM-001` | A structured domain model with entities and relationships   |
+Forge does not allow one app to hold Jira site scopes and Bitbucket workspace scopes together, so the system is two cooperating Forge apps that authenticate each other with HMAC-SHA256:
 
-### Relationships
+- **`forge-spike/jira-app` — "AssumptionWatch – Jira"**: the product. A Jira global page (UI Kit) for assumptions, findings and the audit trail; signed ingest endpoints for evidence; the human approval/resolver actions that write to Jira; and a Confluence trigger (the same app, installed on Confluence) that reads page versions on update and forwards them.
+- **`forge-spike/bitbucket-app` — "AssumptionWatch - Bitbucket"**: a thin forwarder. On pull-request events it fetches the diff and forwards it, signed, to the Jira app's ingest endpoint.
 
-```
-Requirement ──drives──▶ Decision         (decision driven_by requirement)
-Assumption ──drives──▶ Decision          (decision driven_by assumption)
-Requirement ◀──derived_from── Requirement (decomposition)
-Requirement ◀──▶ conflicts_with          (mutual contradiction)
-Assumption ──promoted_to──▶ Requirement  (validated assumption → requirement)
-Decision ──enables──▶ Decision           (layered decisions)
-Decision ──supersedes──▶ Decision        (replacing old decisions)
-Idea ──inspired_by──▶ Any Entity         (what sparked the idea)
-Idea ──inspired_by──▶ Idea               (idea building on idea)
-Idea ──promoted_to──▶ Requirement/Decision (graduated to something concrete)
-Requirement ──requested_by──▶ Stakeholder (who asked for this)
-Decision ──affects──▶ Stakeholder (who is affected by this)
-Risk ──mitigated_by──▶ Decision (what addresses this risk)
-Use Case ──derived_from──▶ Requirement (which requirement it implements)
-Use Case ──requested_by──▶ Stakeholder (who participates)
-Entity Model ──derived_from──▶ Requirement (which requirement it models)
-```
+App-to-app requests are signed over the exact transmitted body and verified fail-closed: HMAC-SHA256 signatures, a ±5-minute timestamp window, single-use nonce claims (atomic, with TTL), and strict payload validation with size caps. A missing or wrong secret rejects everything; a storage failure is reported as retriable, never as success.
 
-### Key Queries
+## Confluence evidence
 
-- **Trace** — Walk the graph from any entity. "What backs this decision?"
-- **Impact** — Reverse traversal. "If this assumption is wrong, what breaks?"
-- **Next** — Categorize requirements by readiness. "What should I work on?"
-- **Context** — Bundle entity with related context. "Everything I need to implement this."
-- **Orphans** — Decisions with no backing requirement or assumption.
-- **Contradictions** — Requirements that conflict with each other.
-- **Ideas** — Speculative thoughts not yet committed to. Excluded from strict checks.
-- **Dangling refs** — References to entities that don't exist.
+An assumption can name a Confluence page as its **source**. When that page is edited, the Confluence installation of the jira-app fetches the current *and* previous page versions, reduces both to text, and forwards them — signed — to the ingest endpoint. A watched term that disappears between versions raises a finding citing the page version and the removed line; edits that don't touch a watched term raise nothing.
 
-### Stakeholders
+## Repository layout
 
-Stakeholders represent the **who** — teams, roles, or groups that have an interest in the system. They answer "who asked for this?" and "who's affected by this change?"
+| Path | What it is |
+| --- | --- |
+| `forge-spike/` | **The AssumptionWatch Forge implementation** (both apps, tests, evaluation) — see [`forge-spike/README.md`](forge-spike/README.md) |
+| `arc/` | Vendored upstream [ARC](https://github.com/kegesch/arc) CLI (MIT © kegesch) — architecture/requirements/assumptions traceability for humans and agents; AssumptionWatch reuses ARC's entity model and dependency graph as its domain core |
+| `app/` | Bun-workspace scaffold for the later AssumptionWatch application milestones (the `packages/*` workspace entries in `package.json` are reserved for shared packages, not yet created) |
+| `LICENSE` | MIT license (applies to the repository; see attribution below) |
+| `AGENTS.md` | Agent instructions for this monorepo |
+
+The Forge source lives under `forge-spike/jira-app` and `forge-spike/bitbucket-app`. `arc/` is intentionally **not** a Bun workspace member — it keeps its own `package.json`, `bun.lock` and test suite so upstream merges stay clean.
+
+## Trying it out
+
+Setup, deployment and a step-by-step clean-site installation rehearsal are documented in:
+
+- [`forge-spike/README.md`](forge-spike/README.md) — architecture, configuration, troubleshooting, and honest status of what is verified on real Forge versus locally.
+- [`forge-spike/REHEARSAL.md`](forge-spike/REHEARSAL.md) — the clean-site installation checklist with stop conditions.
+
+Prerequisites: Node 22/24, the [Forge CLI](https://developer.atlassian.com/platform/forge/installing/), a Jira site with Confluence, and a Bitbucket workspace you administer.
 
 ```bash
-arc add stakeholder "Warehouse operations team" --context fulfillment
-arc add stakeholder "Finance department" --context billing
-arc link R-001 S-001 --type requested_by   # Requirement requested by stakeholder
-arc link D-003 S-002 --type affects        # Decision affects stakeholder
+bun install                                   # root workspace
+cd arc && bun install && bun test             # ARC CLI (independent)
+cd ../forge-spike/jira-app && npm install      # Forge app dependencies
 ```
 
-Stakeholders appear in `arc trace` and `arc impact`, so you can see not just what backs a decision but who cares about it.
+## The ARC foundation and attribution
 
-### Contexts
+AssumptionWatch is built on [ARC](https://github.com/kegesch/arc) (MIT © 2026 kegesch) — an open-source CLI for Architecture, Requirements, Assumptions and Decisions traceability. The Forge app embeds ARC's entity model (assumptions, decisions, requirements and their dependency graph) as its domain core (`forge-spike/jira-app/arc-core-src/`, compiled to `src/arc-core.js`, with one function removed) so that "decisions resting on this assumption" is a real graph traversal, not a lookup. ARC itself is vendored under `arc/` in its original layout, keeps its own install and lockfile, and dogfoods its own architecture records in `arc/.arc/`. See `forge-spike/THIRD_PARTY_NOTICES.md` for the attribution notice.
 
-Entities can be assigned a **context** to group them by domain area (e.g. `billing`, `fulfillment`, `auth`). Contexts are optional — use them when your project grows beyond a flat list.
+## Status and known limitations
 
-```bash
-arc add requirement "PCI compliance" --context billing
-arc add decision "Use Stripe" --context billing
-arc list --context billing       # Show only billing entities
-arc check --context billing      # Check only billing entities
-arc query "context:billing"      # Search by context
-```
+AssumptionWatch is a Codegeist 2026 prototype, deployed and verified in the Forge **development environment only** (verified live on real Forge, 9–12 December 2026: pull-request → finding with cited evidence, negative-control abstention, idempotent replay, human approval → Jira task + audit trail, and Confluence page edit → finding). Honest boundaries:
 
-`arc status` shows a breakdown of entities per context when contexts are in use.
+- **Deterministic, rule-based evidence matching** — explainable by design, not semantic or AI-driven understanding of code. The labelled evaluation set is small (41 hand-written cases, one author) and documented with its own caveats in `forge-spike/jira-app/eval/RESULTS.md`.
+- **Single-user development environment** — there is no role-based access control on the approval actions yet; anyone who can open the app page can act. The audit trail records who acted, but is application storage, not a tamper-proof ledger.
+- **Event coverage** is what Forge delivers: Bitbucket pull-request created/updated and Confluence page-updated events. Confluence's page-update event is community-reported as occasionally delayed; the README documents the fallback.
+- **Approval is not transactional across multiple Jira writes** — errors are recorded on the finding, not rolled back.
+- Path scoping applies to code diffs only; Confluence findings are matched on the registered source page regardless of paths.
 
-### Assumption Lifecycle
-
-```
-unvalidated ──▶ validated ──▶ (promoted to requirement)
-     │
-     └──▶ invalidated ──▶ (cascade: flag dependent decisions)
-```
-
-### Idea Lifecycle
-
-```
-explore ──▶ parked       (interesting but not now)
-    │
-    ├──▶ promoted ──▶ (promoted to requirement or decision)
-    │
-    └──▶ rejected    (explored and discarded)
-```
-
-### Stakeholder Lifecycle
-
-```
-active ──▶ inactive   (no longer involved)
-```
-
-### Risks
-
-Risks represent what could go wrong. They track threats, their likelihood, and what's being done about them. A risk with `mitigated_by` links to decisions that address it.
-
-```bash
-arc add risk "Payment provider downtime during peak hours"
-arc link K-001 D-005 --type mitigated_by   # Decision D-005 mitigates risk K-001
-```
-
-### Use Cases
-
-Use cases describe how actors interact with the system to achieve a goal. They have structured fields for code generation:
-
-```bash
-arc add use_case "Search catalog" --context library
-# Then edit to add actors, preconditions, main_flow, acceptance_criteria
-arc link UC-001 R-001 --type derived_from  # Links to parent requirement
-arc link UC-001 S-001 --type requested_by  # Links to participating stakeholder
-```
-
-Use cases have structured YAML frontmatter fields:
-
-- `actors` — Who participates (string array)
-- `preconditions` — What must be true before (string array)
-- `main_flow` — Numbered steps with actor and action
-- `acceptance_criteria` — Given/When/Then criteria (string array)
-
-### Entity Models
-
-Entity models describe domain entities, their attributes, and relationships:
-
-```bash
-arc add entity_model "Book library domain model" --context library
-# Then edit to add entities with attributes and relationships
-arc link EM-001 R-001 --type derived_from  # Links to parent requirement
-```
-
-Entity models have structured YAML frontmatter fields:
-
-- `entities` — Array of domain entities
-  - Each entity has `name`, `attributes` (name, type, required, unique, length), and `relationships` (target, type)
-
-Risks appear in `arc impact` — if a mitigating decision is deprecated, you'll see the risk become unmitigated.
-
-### Risk Lifecycle
-
-```
-identified ──▶ mitigated   (decision addresses it)
-     │
-     ├──▶ accepted    (acknowledged, not mitigating)
-     │
-     ├──▶ materialized (it happened)
-     │
-     └──▶ closed      (no longer relevant)
-```
-
-### Glossary (Terms)
-
-Terms define the project's shared vocabulary — the ubiquitous language. They prevent the most common source of contradictions: different people meaning different things by the same word.
-
-```bash
-arc add term "Order" --context billing
-arc add term "Fulfillment" --context fulfillment
-```
-
-Terms have no outgoing relationships — they exist as reference definitions. Any entity can reference a term by ID in its body.
-
-### Term Lifecycle
-
-```
-draft ──▶ accepted    (the team agrees on this definition)
-     │
-     └──▶ deprecated (no longer used, replaced by another term)
-```
-
-## File Format
-
-Each entity is a Markdown file with YAML frontmatter:
-
-```markdown
----
-id: D-001
-title: "Use SQLite for local storage"
-status: accepted
-date: 2026-04-30
-tags: [storage, database]
-driven_by: [R-001, A-003]
-context: storage
----
-
-# Decision: Use SQLite for local storage
-
-## Context
-
-We need local persistence that works offline and doesn't require a server.
-
-## Decision
-
-Use SQLite as the embedded database.
-
-## Consequences
-
-- Single file, easy to version and backup
-- No concurrent write support across processes
-```
-
-### Directory Structure
-
-```
-.arc/
-  arc.yaml              # Project config
-  requirements/
-    R-001-all-data-encrypted.md
-    R-002-offline-support.md
-  assumptions/
-    A-001-user-count-under-1000.md
-    A-002-network-available.md
-  decisions/
-    D-001-use-sqlite.md
-    D-002-cache-strategy.md
-  ideas/
-    I-001-crdt-sync.md
-    I-002-offline-first.md
-  stakeholders/
-    S-001-warehouse-ops.md
-    S-002-finance-team.md
-  risks/
-    K-001-payment-downtime.md
-  terms/
-    T-001-order.md
-    T-002-fulfillment.md
-  use_cases/
-    UC-001-search-catalog.md
-    UC-002-borrow-book.md
-  entity_models/
-    EM-001-book-library.md
-```
-
-## CLI Reference
-
-```
-arc init                              Initialize .arc/ in current directory
-arc add <type> [title]                Add entity (type: requirement|assumption|decision|idea|stakeholder|risk|term|use_case|entity_model)
-                                        Options: --context, --status, --tags, --driven-by, --derived-from,
-                                                 --conflicts-with, --enables, --supersedes, --inspired-by,
-                                                 --body, --body-file
-arc list [type]                       List entities (--status, --tag, --context)
-arc show <id>                         Show entity with immediate relationships
-arc edit <id>                         Open entity in $EDITOR
-arc remove <id>                       Remove entity (--force, --clean)
-arc rename <id> <new-id>              Rename entity, updating all references
-arc status                            Quick project health summary
-arc import <path>                     Import ADR markdown files as decisions
-arc trace <id>                        Show dependency tree
-arc impact <id>                       Show what breaks if this changes
-arc check                             Find orphans, contradictions, dangling refs, gaps (--strict, --context, --format)
-arc next                              What should I work on? Categorizes by readiness (--format, --context)
-arc context <id>                      Bundle entity with related context (--format, --context, --shallow)
-arc validate <id>                     Mark assumption as validated
-arc invalidate <id>                   Mark assumption as invalidated
-arc promote <id> [--to <type>]        Promote assumption/idea (default: assumption→requirement, idea→requirement)
-arc link <from> <to>                  Link two entities
-arc unlink <from> <to>               Remove a relationship
-arc query <text>                      Search entities (supports modifiers)
-arc diff <ref> [ref2]                 Show entities added/removed/modified between git refs (--format)
-arc related <file>                    Trace arc rationale for a code file via git history (--format)
-arc graph                             Visualize graph (mermaid, dot, ascii)
-arc skill                             Output skill file for AI agents
-arc skill --install                   Install skill file into .hermes/skills/arc/
-arc init-agent                        Append ARC instructions to AGENTS.md
-```
-
-### Query Syntax
-
-```
-arc query "sqlite"                        Fuzzy text search
-arc query "type:decision status:accepted" Filtered search
-arc query "driven_by:R-001"              Relationship search
-arc query "tag:storage"                  Tag search
-arc query "context:billing"              Context search
-```
-
-## Architecture
-
-- **Text files as source of truth** — Markdown + YAML frontmatter, git-friendly
-- **In-memory graph** — Parsed on every command (instant for repo-scale: <10k entities)
-- **No database** — The filesystem IS the database
-- **Structured query with fuzzy matching** — Token scoring, not LLM
-- **One per repo** — `.arc/` lives in the project root, committed alongside code
-
-## Development
-
-```bash
-bun install
-bun run dev -- init          # Run during development
-bun test                     # Run tests
-bun run build                # Compile to standalone binary
-```
+See [`forge-spike/README.md`](forge-spike/README.md) for the full, deliberately blunt status section — including which platform behaviors are verified on real Forge versus covered by local tests only.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE). The vendored ARC CLI under `arc/` is MIT © 2026 kegesch ([upstream](https://github.com/kegesch/arc)); its license is preserved at `arc/LICENSE` and its notice at `forge-spike/THIRD_PARTY_NOTICES.md`.

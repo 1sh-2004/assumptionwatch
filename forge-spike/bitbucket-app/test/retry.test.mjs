@@ -1,0 +1,21 @@
+import { withRetry } from '../src/retry.js';
+const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) process.exitCode = 1; };
+const quiet = { sleep: async () => {}, log: () => {} };
+const seq = (...items) => { let i = 0; return async () => { const x = items[Math.min(i++, items.length - 1)]; if (x instanceof Error) throw x; return x; }; };
+const res = (status) => ({ ok: status < 300, status });
+
+let r = await withRetry(seq(res(200)), quiet);
+ok(r.ok && r.attempts === 1, 'success first time: one attempt');
+r = await withRetry(seq(res(503), res(502), res(200)), quiet);
+ok(r.ok && r.attempts === 3, '5xx twice then success: three attempts, ok');
+r = await withRetry(seq(new Error('socket hang up'), res(200)), quiet);
+ok(r.ok && r.attempts === 2, 'network error then success: retried');
+r = await withRetry(seq(res(400)), quiet);
+ok(!r.ok && r.attempts === 1 && r.retried === false, '400: not retried');
+r = await withRetry(seq(res(429), res(200)), quiet);
+ok(r.ok && r.attempts === 2, '429 is retried');
+r = await withRetry(seq(res(500)), quiet);
+ok(!r.ok && r.attempts === 3 && r.retried === true, 'persistent 500: gives up after three attempts');
+const waits = [];
+await withRetry(seq(res(500)), { log: () => {}, sleep: async (ms) => waits.push(ms) });
+ok(waits.join() === '2000,6000', 'waits 2s then 6s between attempts');

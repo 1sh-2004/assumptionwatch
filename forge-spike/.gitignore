@@ -1,0 +1,11 @@
+node_modules/
+.env
+*.log
+.DS_Store
+# Regenerable esbuild outputs (rebuilt by test/run*.sh and eval/run.sh).
+jira-app/test/app.mjs
+jira-app/test/ingest.mjs
+jira-app/test/resolver.mjs
+jira-app/test/trigger.mjs
+jira-app/test/confluence.mjs
+jira-app/eval/.out.mjs

@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: oven-sh/setup-bun@v2
       - name: Bump version in shim + all 5 per-arch packages
+        working-directory: arc
         run: |
           CURRENT=$(jq -r .version package.json)
           echo "Current version: $CURRENT"
@@ -30,7 +31,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add package.json packages/*/package.json
+          git add arc/package.json arc/packages/*/package.json
           git diff --staged --quiet \
             || git commit -m "chore: release v${{ inputs.version }}"
           git tag -a "v${{ inputs.version }}" \
@@ -59,6 +60,9 @@ jobs:
             target: win32-x64
             binary: arc.exe
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: arc
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,7 +73,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: arc-${{ matrix.target }}
-          path: ${{ matrix.binary }}
+          path: arc/${{ matrix.binary }}
           if-no-files-found: error
 
   release-github:
@@ -119,26 +123,27 @@ jobs:
           pattern: arc-*
       - name: Place binaries into per-arch package directories
         run: |
-          cp dist/arc-linux-x64/arc      packages/arc-linux-x64/arc
-          cp dist/arc-linux-arm64/arc    packages/arc-linux-arm64/arc
-          cp dist/arc-darwin-x64/arc     packages/arc-darwin-x64/arc
-          cp dist/arc-darwin-arm64/arc   packages/arc-darwin-arm64/arc
-          cp dist/arc-win32-x64/arc.exe  packages/arc-win32-x64/arc.exe
-          chmod +x packages/arc-linux-x64/arc \
-            packages/arc-linux-arm64/arc \
-            packages/arc-darwin-x64/arc \
-            packages/arc-darwin-arm64/arc
+          cp dist/arc-linux-x64/arc      arc/packages/arc-linux-x64/arc
+          cp dist/arc-linux-arm64/arc    arc/packages/arc-linux-arm64/arc
+          cp dist/arc-darwin-x64/arc     arc/packages/arc-darwin-x64/arc
+          cp dist/arc-darwin-arm64/arc   arc/packages/arc-darwin-arm64/arc
+          cp dist/arc-win32-x64/arc.exe  arc/packages/arc-win32-x64/arc.exe
+          chmod +x arc/packages/arc-linux-x64/arc \
+            arc/packages/arc-linux-arm64/arc \
+            arc/packages/arc-darwin-x64/arc \
+            arc/packages/arc-darwin-arm64/arc
       - name: Publish per-arch packages first
         run: |
           set -e
           for dir in \
-            packages/arc-linux-x64 \
-            packages/arc-linux-arm64 \
-            packages/arc-darwin-x64 \
-            packages/arc-darwin-arm64 \
-            packages/arc-win32-x64; do
+            arc/packages/arc-linux-x64 \
+            arc/packages/arc-linux-arm64 \
+            arc/packages/arc-darwin-x64 \
+            arc/packages/arc-darwin-arm64 \
+            arc/packages/arc-win32-x64; do
             echo "Publishing $dir"
             (cd "$dir" && npm publish --provenance --access public)
           done
       - name: Publish shim package
+        working-directory: arc
         run: npm publish --provenance --access public

@@ -1,0 +1,24 @@
+modules:
+  trigger:
+    - key: aw-spike-bb-trigger
+      function: main
+      events:
+        - avi:bitbucket:created:pullrequest
+        - avi:bitbucket:updated:pullrequest
+  function:
+    - key: main
+      handler: index.run
+app:
+  runtime:
+    name: nodejs24.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/2750dc8d-403a-4a67-a4e5-6b5cc32f5830
+permissions:
+  scopes:
+    - read:pullrequest:bitbucket
+    - read:repository:bitbucket
+  external:
+    fetch:
+      backend:
+        - address: '*.hello.atlassian-dev.net'
