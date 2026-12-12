@@ -130,9 +130,23 @@ Deploying in the reverse order (new verifier while the bitbucket-app still runs 
 **Secret rotation** (also an update to a running pair): set `AW_INGEST_SECRET_PREVIOUS` to the *current* secret and `AW_INGEST_SECRET` to the new value on the **jira-app first** (the verifier must accept both before any signer switches), redeploy it, then set the new `AW_INGEST_SECRET` on the bitbucket-app and deploy that. Signatures from the old secret stop being accepted within minutes of the switch.
 
 ## Status
-**Verified on real Forge (9 December 2026, one Jira site, one Bitbucket workspace):** the Jira page flow end to end — creating an assumption, a PR deleting a watched field producing a pending finding, approve with a task, a moved field judged insufficient evidence, dismiss with reason, a revision raising the version, the audit trail — on the code as it was that day.
+**Verified live on real Forge (9 December 2026, one Jira site, one Bitbucket workspace):** the Jira page flow end to end — creating an assumption, a PR deleting a watched field producing a pending finding, approve with a task, a moved field judged insufficient evidence, dismiss with reason, a revision raising the version, the audit trail — on the code as it was that day.
 
-**Added since, tested locally against fake Forge storage/APIs, NOT yet re-run on Forge:** HMAC-SHA256 authentication on both ingest web triggers (with replay absorption, nonce claims and secret rotation), payload validation and size limits, the removal of the old review-by-API web trigger, the rewritten Bitbucket forwarder (workspace from the event payload, signed forwarding), and the explicit "Load sample data" action. Unverified assumptions on Forge: that `crypto.subtle` and the request-body/header representation behave in the sandbox as they do locally (fail-closed if not — one signed request during setup will show it), that the Bitbucket REST API accepts the event's braced workspace UUID in the diff URL, that Confluence's `version=N` returns the previous page version, and that the Confluence event payload matches the defensively-read shape.
+**Verified live on real Forge (11–12 December 2026, same site, plus a Confluence installation; the security-hardened code as deployed):**
+- Bitbucket PR event → diff fetch → HMAC-signed forward → Jira ingest → exactly one pending finding citing the exact removed line.
+- Reprocessing the same PR change (a title-only edit of the PR, same source commit) created no duplicate — the ingest re-judged it and logged `FINDING EXISTS`. This is one observed replay, not a universal replay guarantee.
+- An unrelated change (a different field, watched term preserved) produced no finding.
+- Human approval created a Jira revalidation task, a comment on the linked issue, and an audit entry under the approver's account.
+- A Confluence page edit removing a watched term produced a finding citing the page version; a later edit that preserved the watched term produced no additional finding.
+
+**Verified locally only (tests and code inspection; NOT independently verified live):**
+- Same-version replay absorption on the Confluence side — a live no-op Publish created no new page version and no event, so the same-version dedupe path was never driven by a real event. (The PR-side same-commit replay above was verified live.)
+- The auth-rejection matrix beyond the happy path (tampered body, stale timestamp, nonce reuse with a different body, storage-failure recovery, fail-closed on a missing secret). The live runs exercised the accepted-signature path; rejections were verified against the local mock suite only.
+- Secret rotation via `AW_INGEST_SECRET_PREVIOUS`.
+- Diff truncation at exactly the 50,000-character cap.
+- Approve-without-linked-issues and dismiss paths on Forge (locally covered; the live approval used findings with a linked issue).
+
+**Not claimed:** universal replay/redelivery guarantees (platform event redelivery was never observed), or universal Confluence event reliability — the community report of missed `avi:confluence:updated:page` events stands (see "What is not done"), and our Confluence observations come from a small number of edits on one page.
 
 ## Evaluation
 41 hand-written labelled cases. On the 21 cases held out from tuning: precision 78% (7 of 9 contradiction flags correct) and recall 88% (7 of 8). Before any rule changes, the original rules scored about 50% precision. The set is small, written by the same people who wrote the rules, and synthetic, so treat the numbers as a rough indication only. Full table, remaining mistakes and caveats: `jira-app/eval/RESULTS.md`. No evaluation exists for Confluence matching.
@@ -150,7 +164,7 @@ Deploying in the reverse order (new verifier while the bitbucket-app still runs 
 A step-by-step clean-site installation rehearsal checklist lives in [REHEARSAL.md](REHEARSAL.md).
 
 ## What is not done
-- The security-hardened code path (HMAC ingest authentication, the Confluence forwarder's signing, workspace auto-detection) has not been exercised on real Forge yet — see "Status".
+- The security-hardened code path (HMAC ingest authentication, the Confluence forwarder's signing, workspace auto-detection) was exercised live on 11–12 December 2026 for the flows listed in "Status"; its failure and rotation branches remain locally tested only.
 - The Confluence event can also be missed: a community report says `avi:confluence:updated:page` sometimes does not fire.
 - Judge installation via a Developer Console share link is not supported by this spike's architecture (see "Two Forge apps, and why"); fork-and-register above is the supported path.
 - Matching is textual. It does not understand code, schemas or values: a changed value looks like a moved line, and a change that only adds a line (such as a migration) is invisible.
